@@ -1,0 +1,6 @@
+{
+  "name": "GroupVerse",
+  "description": "Group-Only Messaging & Community Platform with Channels, Polls, Events, Voice Rooms, AI Chatbot, and Media Sharing",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,262 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Community branding and ownership configuration managed by the app owner.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tagline": { "type": "string", "maxLength": 120 },
+        "welcomeMessage": { "type": "string", "maxLength": 500 },
+        "icon": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "inviteOnly": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "tagline", "welcomeMessage", "icon", "ownerName", "ownerId", "inviteOnly", "updatedAt"]
+    },
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Publicly visible profile for signed-in community members (no PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "badges": { "type": "array" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "avatar", "bio", "joinedAt", "updatedAt"]
+    },
+    "UserPrivateData": {
+      "title": "UserPrivateData",
+      "description": "Private PII and user settings isolated strictly to the account owner and app admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "hidePhone": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+        "language": { "type": "string", "enum": ["en", "es", "hi", "fr", "de"] },
+        "muteAllNotifications": { "type": "boolean" },
+        "blockedUserIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "hidePhone", "theme", "language", "muteAllNotifications", "blockedUserIds", "updatedAt"]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Lightweight index of groups a user belongs to for secure private listing.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "groupName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "groupIcon": { "type": "string", "maxLength": 12 },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "groupName", "groupIcon", "role", "joinedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Single-document lookup mapping a join code to its group without exposing private group lists.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z0-9]{4,16}$", "maxLength": 16 },
+        "groupId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "groupName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "groupIcon": { "type": "string", "maxLength": 12 },
+        "isPublic": { "type": "boolean" },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "groupId", "groupName", "groupIcon", "isPublic", "ownerId", "createdAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "A community group with bounded channels and metadata. Members live in a subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "icon": { "type": "string", "minLength": 1, "maxLength": 12 },
+        "description": { "type": "string", "maxLength": 400 },
+        "isPublic": { "type": "boolean" },
+        "joinCode": { "type": "string", "pattern": "^[A-Z0-9]{4,16}$", "maxLength": 16 },
+        "category": { "type": "string", "enum": ["Tech", "Gaming", "Education", "Sports", "Art", "General"] },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "memberCount": { "type": "number" },
+        "channels": { "type": "array" },
+        "pinnedMessageIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "icon", "description", "isPublic", "joinCode", "category", "ownerId", "memberCount", "channels", "pinnedMessageIds", "createdAt", "updatedAt"]
+    },
+    "GroupMember": {
+      "title": "GroupMember",
+      "description": "Membership record controlling access to all group subcollections (Master Gate).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "mutedUntil": { "type": "string", "maxLength": 64 },
+        "usedJoinCode": { "type": "string", "maxLength": 16 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "avatar", "bio", "role", "joinedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Group channel message supporting text, media links, polls, events, and threads.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "groupId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "channelId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "senderId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderAvatar": { "type": "string", "maxLength": 500 },
+        "isBotMessage": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["text", "image", "video", "document", "voice", "poll", "event", "whiteboard", "system"] },
+        "text": { "type": "string", "maxLength": 4000 },
+        "mediaUrl": { "type": "string", "maxLength": 200000 },
+        "mediaName": { "type": "string", "maxLength": 200 },
+        "mediaSize": { "type": "string", "maxLength": 40 },
+        "audioDuration": { "type": "number" },
+        "poll": { "type": "object" },
+        "event": { "type": "object" },
+        "reactions": { "type": "array" },
+        "replyToId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "replyToMessage": { "type": "object" },
+        "isEdited": { "type": "boolean" },
+        "isPinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "groupId", "channelId", "senderId", "senderName", "senderAvatar", "type", "reactions", "createdAt", "updatedAt"]
+    },
+    "GroupTask": {
+      "title": "GroupTask",
+      "description": "Shared to-do task inside a group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "groupId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "completed": { "type": "boolean" },
+        "assignedTo": { "type": "string", "maxLength": 128 },
+        "dueDate": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "groupId", "title", "completed", "createdBy", "createdAt", "updatedAt"]
+    },
+    "GroupNote": {
+      "title": "GroupNote",
+      "description": "Shared wiki note inside a group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "groupId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "maxLength": 10000 },
+        "updatedBy": { "type": "string", "maxLength": 80 },
+        "updatedById": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "groupId", "title", "content", "updatedBy", "updatedById", "createdAt", "updatedAt"]
+    },
+    "ExpenseItem": {
+      "title": "ExpenseItem",
+      "description": "Shared expense split item inside a group.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "groupId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "paidBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "paidByName": { "type": "string", "maxLength": 80 },
+        "splitAmong": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "groupId", "title", "amount", "paidBy", "paidByName", "splitAmong", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User-scoped notification item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "enum": ["mention", "pinned", "invite", "event", "poll"] },
+        "groupId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "body", "type", "groupId", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Owner-managed community branding and welcome settings."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public profile for connected community members (no PII)."
+    },
+    "/usersPrivate/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateData" },
+      "description": "Private PII (email, phone) and settings restricted to owner/admin."
+    },
+    "/users/{userId}/memberships/{groupId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "User-scoped index of joined groups enabling secure listing."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Private notification inbox for each user."
+    },
+    "/inviteCodes/{code}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Direct-lookup join code registry (get only, no list)."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Community groups with metadata, channels, and join code."
+    },
+    "/groups/{groupId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Group membership documents enforcing the Master Gate."
+    },
+    "/groups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Real-time messages, polls, events, and threads inside a group."
+    },
+    "/groups/{groupId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/GroupTask" },
+      "description": "Shared tasks inside a group."
+    },
+    "/groups/{groupId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/GroupNote" },
+      "description": "Shared wiki notes inside a group."
+    },
+    "/groups/{groupId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseItem" },
+      "description": "Shared expense entries inside a group."
+    }
+  }
+}

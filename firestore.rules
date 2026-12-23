@@ -1,0 +1,609 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===== Global Primitives =====
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 16 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAppAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'chhotuyadav09997@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isGroupMember(groupId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid));
+    }
+
+    function getGroupMemberRole(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isGroupAdmin(groupId) {
+      return isAppAdmin() || (
+        isGroupMember(groupId) &&
+        (getGroupMemberRole(groupId) == 'owner' || getGroupMemberRole(groupId) == 'admin')
+      );
+    }
+
+    // ===== Validation Blueprints =====
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['appName', 'tagline', 'welcomeMessage', 'icon', 'ownerName', 'ownerId', 'inviteOnly', 'updatedAt'])
+        && data.keys().hasOnly(['appName', 'tagline', 'welcomeMessage', 'icon', 'ownerName', 'ownerId', 'inviteOnly', 'updatedAt'])
+        && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60
+        && data.tagline is string && data.tagline.size() <= 120
+        && data.welcomeMessage is string && data.welcomeMessage.size() <= 500
+        && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 12
+        && data.ownerName is string && data.ownerName.size() <= 80
+        && isValidId(data.ownerId)
+        && data.inviteOnly is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['id', 'name', 'avatar', 'bio', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'avatar', 'bio', 'badges', 'joinedAt', 'updatedAt'])
+        && data.id == userId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.avatar is string && data.avatar.size() <= 500
+        && data.bio is string && data.bio.size() <= 300
+        && (!('badges' in data) || (data.badges is list && data.badges.size() <= 10 && (data.badges.size() == 0 || data.badges[0] is string)))
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['id', 'hidePhone', 'theme', 'language', 'muteAllNotifications', 'blockedUserIds', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'phone', 'hidePhone', 'theme', 'language', 'muteAllNotifications', 'blockedUserIds', 'updatedAt'])
+        && data.id == userId
+        && isValidId(data.id)
+        && (!('email' in data) || (data.email is string && data.email.size() <= 200))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && data.hidePhone is bool
+        && data.theme in ['light', 'dark', 'system']
+        && data.language in ['en', 'es', 'hi', 'fr', 'de']
+        && data.muteAllNotifications is bool
+        && data.blockedUserIds is list && data.blockedUserIds.size() <= 100
+        && (data.blockedUserIds.size() == 0 || data.blockedUserIds[0] is string)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMembershipIndex(data, groupId) {
+      return data.keys().hasAll(['groupId', 'groupName', 'groupIcon', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['groupId', 'groupName', 'groupIcon', 'role', 'joinedAt'])
+        && data.groupId == groupId
+        && isValidId(data.groupId)
+        && data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 80
+        && data.groupIcon is string && data.groupIcon.size() <= 12
+        && data.role in ['owner', 'admin', 'member']
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidInviteCode(data, code) {
+      return data.keys().hasAll(['code', 'groupId', 'groupName', 'groupIcon', 'isPublic', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['code', 'groupId', 'groupName', 'groupIcon', 'isPublic', 'ownerId', 'createdAt'])
+        && data.code == code
+        && isValidCode(data.code)
+        && isValidId(data.groupId)
+        && data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 80
+        && data.groupIcon is string && data.groupIcon.size() <= 12
+        && data.isPublic is bool
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGroup(data, groupId) {
+      return data.keys().hasAll(['id', 'name', 'icon', 'description', 'isPublic', 'joinCode', 'category', 'ownerId', 'memberCount', 'channels', 'pinnedMessageIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'icon', 'description', 'isPublic', 'joinCode', 'category', 'ownerId', 'memberCount', 'channels', 'pinnedMessageIds', 'createdAt', 'updatedAt'])
+        && data.id == groupId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.icon is string && data.icon.size() >= 1 && data.icon.size() <= 12
+        && data.description is string && data.description.size() <= 400
+        && data.isPublic is bool
+        && isValidCode(data.joinCode)
+        && data.category in ['Tech', 'Gaming', 'Education', 'Sports', 'Art', 'General']
+        && isValidId(data.ownerId)
+        && data.memberCount is number && data.memberCount >= 0 && data.memberCount <= 100000
+        && data.channels is list && data.channels.size() >= 1 && data.channels.size() <= 20
+        && data.channels[0] is map
+        && data.pinnedMessageIds is list && data.pinnedMessageIds.size() <= 50
+        && (data.pinnedMessageIds.size() == 0 || data.pinnedMessageIds[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupMember(data, memberId) {
+      return data.keys().hasAll(['userId', 'name', 'avatar', 'bio', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['userId', 'name', 'avatar', 'bio', 'role', 'mutedUntil', 'usedJoinCode', 'joinedAt'])
+        && data.userId == memberId
+        && isValidId(data.userId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.avatar is string && data.avatar.size() <= 500
+        && data.bio is string && data.bio.size() <= 300
+        && data.role in ['owner', 'admin', 'member']
+        && (!('mutedUntil' in data) || data.mutedUntil == null || (data.mutedUntil is string && data.mutedUntil.size() <= 64))
+        && (!('usedJoinCode' in data) || (data.usedJoinCode is string && data.usedJoinCode.size() <= 16))
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidMessage(data, groupId, messageId) {
+      return data.keys().hasAll(['id', 'groupId', 'channelId', 'senderId', 'senderName', 'senderAvatar', 'type', 'reactions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'groupId', 'channelId', 'senderId', 'senderName', 'senderAvatar', 'isBotMessage', 'type', 'text', 'mediaUrl', 'mediaName', 'mediaSize', 'audioDuration', 'poll', 'event', 'reactions', 'replyToId', 'replyToMessage', 'isEdited', 'isPinned', 'createdAt', 'updatedAt'])
+        && data.id == messageId
+        && isValidId(data.id)
+        && data.groupId == groupId
+        && isValidId(data.groupId)
+        && isValidId(data.channelId)
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.senderAvatar is string && data.senderAvatar.size() <= 500
+        && (!('isBotMessage' in data) || data.isBotMessage is bool)
+        && data.type in ['text', 'image', 'video', 'document', 'voice', 'poll', 'event', 'whiteboard', 'system']
+        && (!('text' in data) || (data.text is string && data.text.size() <= 4000))
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 200000))
+        && (!('mediaName' in data) || (data.mediaName is string && data.mediaName.size() <= 200))
+        && (!('mediaSize' in data) || (data.mediaSize is string && data.mediaSize.size() <= 40))
+        && (!('audioDuration' in data) || (data.audioDuration is number && data.audioDuration >= 0 && data.audioDuration <= 3600))
+        && (!('poll' in data) || data.poll is map)
+        && (!('event' in data) || data.event is map)
+        && data.reactions is list && data.reactions.size() <= 30
+        && (data.reactions.size() == 0 || data.reactions[0] is map)
+        && (!('replyToId' in data) || isValidId(data.replyToId))
+        && (!('replyToMessage' in data) || data.replyToMessage is map)
+        && (!('isEdited' in data) || data.isEdited is bool)
+        && (!('isPinned' in data) || data.isPinned is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data, groupId, taskId) {
+      return data.keys().hasAll(['id', 'groupId', 'title', 'completed', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'groupId', 'title', 'completed', 'assignedTo', 'dueDate', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == taskId
+        && isValidId(data.id)
+        && data.groupId == groupId
+        && isValidId(data.groupId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.completed is bool
+        && (!('assignedTo' in data) || (data.assignedTo is string && data.assignedTo.size() <= 128))
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 64))
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNote(data, groupId, noteId) {
+      return data.keys().hasAll(['id', 'groupId', 'title', 'content', 'updatedBy', 'updatedById', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'groupId', 'title', 'content', 'updatedBy', 'updatedById', 'createdAt', 'updatedAt'])
+        && data.id == noteId
+        && isValidId(data.id)
+        && data.groupId == groupId
+        && isValidId(data.groupId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.content is string && data.content.size() <= 10000
+        && data.updatedBy is string && data.updatedBy.size() <= 80
+        && isValidId(data.updatedById)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, groupId, expenseId) {
+      return data.keys().hasAll(['id', 'groupId', 'title', 'amount', 'paidBy', 'paidByName', 'splitAmong', 'createdAt'])
+        && data.keys().hasOnly(['id', 'groupId', 'title', 'amount', 'paidBy', 'paidByName', 'splitAmong', 'createdAt'])
+        && data.id == expenseId
+        && isValidId(data.id)
+        && data.groupId == groupId
+        && isValidId(data.groupId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000
+        && isValidId(data.paidBy)
+        && data.paidByName is string && data.paidByName.size() <= 80
+        && data.splitAmong is list && data.splitAmong.size() <= 100
+        && (data.splitAmong.size() == 0 || data.splitAmong[0] is string)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data, notifId) {
+      return data.keys().hasAll(['id', 'title', 'body', 'type', 'groupId', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'body', 'type', 'groupId', 'channelId', 'read', 'createdAt'])
+        && data.id == notifId
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() <= 400
+        && data.type in ['mention', 'pinned', 'invite', 'event', 'poll']
+        && isValidId(data.groupId)
+        && (!('channelId' in data) || isValidId(data.channelId))
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    // ===== Connectivity Test =====
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ===== Admins Registry (read-only from client) =====
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAppAdmin());
+      allow list, write: if false;
+    }
+
+    // ===== Community Branding Config =====
+    match /appConfig/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow create, update: if isAppAdmin()
+        && isValidId(docId)
+        && isValidAppConfig(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow list, delete: if false;
+    }
+
+    // ===== Public User Profiles (No PII) =====
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && (!('badges' in incoming()) || incoming().badges.size() == 0 || isAppAdmin())
+        && incoming().joinedAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserPublic(incoming(), userId)
+        && (isOwner(userId) || isAppAdmin())
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatar', 'bio', 'updatedAt'])) ||
+          (isAppAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['badges', 'updatedAt']))
+        );
+      allow list, delete: if false;
+
+      // User's own joined-group index (supports private group list securely)
+      match /memberships/{groupId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(groupId) && (isOwner(userId) || isAppAdmin());
+        allow list: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAppAdmin());
+        allow create: if isVerified()
+          && isValidId(userId) && isValidId(groupId)
+          && isValidMembershipIndex(incoming(), groupId)
+          && incoming().joinedAt == request.time
+          && (
+            (isOwner(userId) && incoming().role == 'member' && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(userId))) ||
+            (isOwner(userId) && incoming().role == 'owner' && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == userId) ||
+            isAppAdmin()
+          );
+        allow update: if isVerified()
+          && isValidId(userId) && isValidId(groupId)
+          && isValidMembershipIndex(incoming(), groupId)
+          && (isGroupAdmin(groupId) || isOwner(userId) || isAppAdmin())
+          && incoming().groupId == existing().groupId
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            (incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'groupIcon'])) ||
+            ((isGroupAdmin(groupId) || isAppAdmin()) && incoming().diff(existing()).affectedKeys().hasOnly(['role']))
+          );
+        allow delete: if isVerified() && isValidId(userId) && isValidId(groupId) && (isOwner(userId) || isGroupAdmin(groupId) || isAppAdmin());
+      }
+
+      // User's private notifications
+      match /notifications/{notificationId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+        allow create: if isVerified()
+          && isValidId(userId) && isValidId(notificationId)
+          && isOwner(userId)
+          && isValidNotification(incoming(), notificationId)
+          && incoming().createdAt == request.time;
+        allow update: if isVerified()
+          && isValidId(userId) && isValidId(notificationId)
+          && isOwner(userId)
+          && isValidNotification(incoming(), notificationId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isVerified() && isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+      }
+    }
+
+    // ===== Isolated Private PII & Settings =====
+    match /usersPrivate/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAppAdmin());
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivate(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserPrivate(incoming(), userId)
+        && (isOwner(userId) || isAppAdmin())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'hidePhone', 'theme', 'language', 'muteAllNotifications', 'blockedUserIds', 'updatedAt']);
+      allow list, delete: if false;
+    }
+
+    // ===== Invite Codes Lookup (get only, no listing) =====
+    match /inviteCodes/{code} {
+      allow get: if isSignedIn() && isValidCode(code);
+      allow create: if isVerified()
+        && isValidCode(code)
+        && isValidInviteCode(incoming(), code)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.ownerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/groups/$(incoming().groupId)).data.joinCode == code;
+      allow update: if isVerified()
+        && isValidCode(code)
+        && isValidInviteCode(incoming(), code)
+        && (existing().ownerId == request.auth.uid || isAppAdmin())
+        && incoming().code == existing().code
+        && incoming().groupId == existing().groupId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'groupIcon', 'isPublic']);
+      allow delete: if isVerified() && isValidCode(code) && (existing().ownerId == request.auth.uid || isAppAdmin());
+      allow list: if false;
+    }
+
+    // ===== Groups =====
+    match /groups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId) && (
+        existing().isPublic == true ||
+        existing().ownerId == request.auth.uid ||
+        isGroupMember(groupId) ||
+        isAppAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().isPublic == true ||
+        existing().ownerId == request.auth.uid ||
+        isAppAdmin()
+      );
+
+      allow create: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming(), groupId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().memberCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/inviteCodes/$(incoming().joinCode));
+
+      allow update: if isVerified()
+        && isValidId(groupId)
+        && isValidGroup(incoming(), groupId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Group admin/owner edits settings, channels, or pinned messages
+          (isGroupAdmin(groupId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'icon', 'description', 'isPublic', 'category', 'channels', 'pinnedMessageIds', 'updatedAt'])) ||
+          // Action: Any group member pins/unpins a message reference
+          (isGroupMember(groupId) && incoming().diff(existing()).affectedKeys().hasOnly(['pinnedMessageIds', 'updatedAt'])) ||
+          // Action: Joining member increments memberCount atomically
+          (
+            !isGroupMember(groupId)
+            && incoming().memberCount == existing().memberCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid))
+          ) ||
+          // Action: Leaving member or admin removing member decrements memberCount atomically
+          (
+            (isGroupMember(groupId) || isAppAdmin())
+            && incoming().memberCount == existing().memberCount - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && (!existsAfter(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)) || isGroupAdmin(groupId))
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(groupId) && (existing().ownerId == request.auth.uid || isAppAdmin());
+
+      // ===== Subcollection: Group Members (Master Gate Source of Truth) =====
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(memberId) && (
+          isOwner(memberId) || isGroupMember(groupId) || isAppAdmin()
+        );
+        allow list: if isSignedIn() && isValidId(groupId) && (isGroupMember(groupId) || isAppAdmin());
+
+        allow create: if isVerified()
+          && isValidId(groupId) && isValidId(memberId)
+          && isValidGroupMember(incoming(), memberId)
+          && isOwner(memberId)
+          && incoming().joinedAt == request.time
+          && (
+            // Branch 1: Group creator initializing owner membership atomically
+            (
+              incoming().role == 'owner'
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid
+            ) ||
+            // Branch 2: Connected user joining as regular member (public group, matching invite code, or app admin)
+            (
+              incoming().role == 'member'
+              && exists(/databases/$(database)/documents/groups/$(groupId))
+              && (
+                get(/databases/$(database)/documents/groups/$(groupId)).data.isPublic == true ||
+                ('usedJoinCode' in incoming() && incoming().usedJoinCode == get(/databases/$(database)/documents/groups/$(groupId)).data.joinCode) ||
+                isAppAdmin()
+              )
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.memberCount == get(/databases/$(database)/documents/groups/$(groupId)).data.memberCount + 1
+            )
+          );
+
+        allow update: if isVerified()
+          && isValidId(groupId) && isValidId(memberId)
+          && isValidGroupMember(incoming(), memberId)
+          && incoming().userId == existing().userId
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            // Tier 1: Owner/Admin updates member role or mute status (cannot demote owner)
+            (isGroupAdmin(groupId) && existing().role != 'owner' && incoming().role in ['admin', 'member'] && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'mutedUntil'])) ||
+            // Tier 2: Member updates their own synced display info
+            (isOwner(memberId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatar', 'bio']))
+          );
+
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(memberId) && (
+          isOwner(memberId) ||
+          (isGroupAdmin(groupId) && existing().role != 'owner') ||
+          isAppAdmin()
+        );
+      }
+
+      // ===== Subcollection: Messages =====
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(messageId) && (isGroupMember(groupId) || isAppAdmin());
+        allow list: if isSignedIn() && isValidId(groupId) && (isGroupMember(groupId) || isAppAdmin());
+
+        allow create: if isVerified()
+          && isValidId(groupId) && isValidId(messageId)
+          && isValidMessage(incoming(), groupId, messageId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isGroupMember(groupId) || isAppAdmin());
+
+        allow update: if isVerified()
+          && isValidId(groupId) && isValidId(messageId)
+          && isValidMessage(incoming(), groupId, messageId)
+          && incoming().id == existing().id
+          && incoming().groupId == existing().groupId
+          && incoming().channelId == existing().channelId
+          && incoming().senderId == existing().senderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isGroupMember(groupId) || isAppAdmin())
+          && (
+            // Action: Author edits message text
+            (incoming().senderId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'isEdited', 'updatedAt'])) ||
+            // Action: Group member reacts, votes on poll, RSVPs to event, or toggles pin
+            (incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'poll', 'event', 'isPinned', 'updatedAt']))
+          );
+
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(messageId) && (
+          existing().senderId == request.auth.uid ||
+          isGroupAdmin(groupId) ||
+          isAppAdmin()
+        );
+      }
+
+      // ===== Subcollection: Shared Tasks =====
+      match /tasks/{taskId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(taskId) && (isGroupMember(groupId) || isAppAdmin());
+        allow list: if isSignedIn() && isValidId(groupId) && (isGroupMember(groupId) || isAppAdmin());
+
+        allow create: if isVerified()
+          && isValidId(groupId) && isValidId(taskId)
+          && isValidTask(incoming(), groupId, taskId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isGroupMember(groupId) || isAppAdmin());
+
+        allow update: if isVerified()
+          && isValidId(groupId) && isValidId(taskId)
+          && isValidTask(incoming(), groupId, taskId)
+          && incoming().id == existing().id
+          && incoming().groupId == existing().groupId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isGroupMember(groupId) || isAppAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'completed', 'assignedTo', 'dueDate', 'updatedAt']);
+
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(taskId) && (
+          existing().createdBy == request.auth.uid ||
+          isGroupAdmin(groupId) ||
+          isAppAdmin()
+        );
+      }
+
+      // ===== Subcollection: Shared Notes / Wiki =====
+      match /notes/{noteId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(noteId) && (isGroupMember(groupId) || isAppAdmin());
+        allow list: if isSignedIn() && isValidId(groupId) && (isGroupMember(groupId) || isAppAdmin());
+
+        allow create: if isVerified()
+          && isValidId(groupId) && isValidId(noteId)
+          && isValidNote(incoming(), groupId, noteId)
+          && incoming().updatedById == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isGroupMember(groupId) || isAppAdmin());
+
+        allow update: if isVerified()
+          && isValidId(groupId) && isValidId(noteId)
+          && isValidNote(incoming(), groupId, noteId)
+          && incoming().id == existing().id
+          && incoming().groupId == existing().groupId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedById == request.auth.uid
+          && incoming().updatedAt == request.time
+          && (isGroupMember(groupId) || isAppAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'updatedBy', 'updatedById', 'updatedAt']);
+
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(noteId) && (
+          isGroupAdmin(groupId) ||
+          existing().updatedById == request.auth.uid ||
+          isAppAdmin()
+        );
+      }
+
+      // ===== Subcollection: Shared Expenses =====
+      match /expenses/{expenseId} {
+        allow get: if isSignedIn() && isValidId(groupId) && isValidId(expenseId) && (isGroupMember(groupId) || isAppAdmin());
+        allow list: if isSignedIn() && isValidId(groupId) && (isGroupMember(groupId) || isAppAdmin());
+
+        allow create: if isVerified()
+          && isValidId(groupId) && isValidId(expenseId)
+          && isValidExpense(incoming(), groupId, expenseId)
+          && incoming().paidBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && (isGroupMember(groupId) || isAppAdmin());
+
+        allow update: if false;
+
+        allow delete: if isVerified() && isValidId(groupId) && isValidId(expenseId) && (
+          existing().paidBy == request.auth.uid ||
+          isGroupAdmin(groupId) ||
+          isAppAdmin()
+        );
+      }
+    }
+  }
+}
